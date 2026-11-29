@@ -521,6 +521,30 @@ async function waitHealth() {
     await page.click('#btn-theme'); await sleep(500);
     await page.screenshot({ path: path.join(outDir, 'phone-abyss-synced.png') });
 
+    // 0.7.2: a secret may tuck behind a paper but never vanish under one. Bury a rune in the middle
+    // of the first paper, reload, and it must come back out with a clickable sliver showing.
+    await page.evaluate(() => {
+      const boards = document.querySelector('#boards'), br = boards.getBoundingClientRect();
+      const r = document.querySelector('.board-wrap').getBoundingClientRect();
+      const prefs = JSON.parse(localStorage.getItem('qb.prefs') || '{}');
+      const x = Math.round(r.left - br.left + boards.scrollLeft + r.width / 2 - 10), y = Math.round(r.top - br.top + boards.scrollTop + r.height / 2 - 10);
+      prefs.secrets = { ...(prefs.secrets || {}), v: 2, next: Date.now() + 864e5, active: [{ id: 'buried', kind: 'rune', x, y, under: true, until: Date.now() + 3600e3, tilt: 0 }] };
+      localStorage.setItem('qb.prefs', JSON.stringify(prefs));
+      window.__buriedAt = { x, y };
+    });
+    const buriedAt = await page.evaluate(() => window.__buriedAt);
+    await page.reload(); await page.waitForSelector('.board-wrap'); await sleep(1800);
+    const dug = await page.evaluate(() => {
+      const el = document.querySelector('.secret');
+      if (!el) return { found: false };
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      let hit = 0;
+      for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) { const t = document.elementFromPoint(r.left + (i + 0.5) * r.width / 10, r.top + (j + 0.5) * r.height / 10); if (t && t.closest('.secret')) hit++; }
+      return { found: true, x: parseInt(el.style.left, 10), y: parseInt(el.style.top, 10), hit };
+    });
+    check('0.7.2: a secret buried under a paper moves out, at least a fifth of it clickable', dug.found && (dug.x !== buriedAt.x || dug.y !== buriedAt.y) && dug.hit >= 20, JSON.stringify({ buriedAt, dug }));
+
     check('no page errors', errors.length === 0, errors.join(' // ').slice(0, 300));
   } catch (e) {
     check('test run', false, String(e && e.stack || e));

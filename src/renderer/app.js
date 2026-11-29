@@ -184,6 +184,7 @@
     boards.prepend(cutLayer);
     cutLayer.after(secretLayer);
     drawSecrets();
+    checkSecretsSoon();
     ensureBorn();
     const ordered = [...doc.groups].sort((a, b) => (isFeatured(b) ? 1 : 0) - (isFeatured(a) ? 1 : 0));
     ordered.forEach((g, i) => {
@@ -378,6 +379,7 @@
     Sound.nail();
     saveSettings();
     applyLayout();
+    checkSecretsSoon();
   }
   boards.addEventListener('toggle', () => { if (settings.layout.mode === 'free') applyLayout(); }, true);   // completed list opened/closed
   // Mouse wheel works anywhere: a quest list scrolls itself while it has room, otherwise the wheel
@@ -826,8 +828,54 @@
     if (side === 2) return { x: L - peek, y: rndIn(T + 40, B - 40), under: true };
     return { x: rndIn(L + 30, R - 50), y: T - peek, under: true };
   }
+  // A secret may hide behind a paper, but never all of it: a clickable sliver always stays out in the
+  // open (Father, 0.7.2). Papers move after a secret spawns (dragged, new quests, a new paper, a
+  // resized window, "completed" opened), so every layout change re-checks and moves a buried secret.
+  const SECRET_PX = 20, SECRET_MIN_SHOWN = 0.3;   // 30% of a 20 px secret: about a 6 px strip, still easy to hit
+  function paperRects() {
+    const br = boards.getBoundingClientRect();
+    return $$('.board-wrap', boards).map((w) => { const r = w.getBoundingClientRect(); return { l: r.left - br.left + boards.scrollLeft, t: r.top - br.top + boards.scrollTop, r: r.right - br.left + boards.scrollLeft, b: r.bottom - br.top + boards.scrollTop }; });
+  }
+  // how much of a secret at (x, y) is neither under a paper nor outside the wall, 0..1
+  function secretShown(x, y, rects) {
+    const W = boards.clientWidth, H = Math.max(boards.scrollHeight, boards.clientHeight);
+    let open = 0;
+    for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) {
+      const px = x + (i + 0.5) * SECRET_PX / 10, py = y + (j + 0.5) * SECRET_PX / 10;
+      if (px < 0 || py < 0 || px > W || py > H) continue;
+      if (!rects.some((q) => px > q.l && px < q.r && py > q.t && py < q.b)) open++;
+    }
+    return open / 100;
+  }
+  function tuckedClear(rects) {
+    for (let i = 0; i < 16; i++) {
+      const sp = tuckedSpot();
+      if (!sp) return null;
+      if (secretShown(sp.x, sp.y, rects) >= SECRET_MIN_SHOWN) return sp;
+    }
+    return null;
+  }
+  function keepSecretsInSight() {
+    const s = secretsState();
+    if (!s.active.length || (drag && drag.moved)) return;
+    const rects = paperRects();
+    if (!rects.length) return;
+    let moved = false;
+    for (const it of s.active) {
+      if (secretShown(it.x, it.y, rects) >= SECRET_MIN_SHOWN) continue;
+      const sp = (it.under && tuckedClear(rects)) || bareSpot() || tuckedClear(rects);
+      if (!sp) continue;
+      it.x = Math.round(sp.x); it.y = Math.round(sp.y); it.under = !!sp.under; moved = true;
+    }
+    if (moved) { saveSettings(); drawSecrets(); }
+  }
+  let secretCheckTimer = 0;
+  function checkSecretsSoon() {   // after papers have finished sliding in
+    clearTimeout(secretCheckTimer);
+    secretCheckTimer = setTimeout(keepSecretsInSight, 900);
+  }
   function spawnSecret() {
-    const s = secretsState(), spot = (Math.random() < 0.7 && tuckedSpot()) || bareSpot();
+    const s = secretsState(), spot = (Math.random() < 0.7 && tuckedClear(paperRects())) || bareSpot();
     if (!spot) return false;
     const k = pickKind();
     s.active.push({ id: `${now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, kind: k.id, x: Math.round(spot.x), y: Math.round(spot.y), under: !!spot.under, until: now() + rndIn(4, 12) * 3600e3, tilt: Math.round(rndIn(-35, 35)) });
@@ -843,6 +891,7 @@
     }
     if (s.active.length !== before) saveSettings();
     drawSecrets();
+    keepSecretsInSight();
   }
   function drawSecrets() {
     const s = secretsState();
@@ -1648,6 +1697,8 @@
     }, 900);
     new ResizeObserver(() => { alignWood(); if (signBake.parentNode) redrawSign(); }).observe($('#hero'));
     window.addEventListener('resize', alignWood);
+    window.addEventListener('resize', checkSecretsSoon);
+    boards.addEventListener('toggle', checkSecretsSoon, true);   // a "completed" list opened and the paper grew
     alignWood();
 
     $('#btn-theme').addEventListener('click', toggleTheme);
