@@ -572,6 +572,7 @@ This is your questboard. Set up sync in the settings (gear icon) to see the same
       if (doc.groups.some((x) => x.items.some((i) => i !== q && i.type === 'quest' && norm(i.text) === k))) { toast('There is already a quest with that name.'); return false; }
       const old = norm(q.text);
       q.text = text;
+      carryBorn(old, k);
       // ticks and XP follow the quest: re-file its log entries under the new name
       progress.log = progress.log.map((e) => {
         if (norm(e.text) !== old) return e;
@@ -1044,6 +1045,11 @@ This is your questboard. Set up sync in the settings (gear icon) to see the same
       if (!progress.born[k]) { progress.born[k] = stamp; added = true; }
     }
     if (added) persist();
+  }
+  // an edited quest keeps its age: renaming it is not the same as doing it
+  function carryBorn(oldKey, newKey) {
+    const b = progress.born && progress.born[oldKey];
+    if (b && (!progress.born[newKey] || b < progress.born[newKey])) progress.born[newKey] = b;
   }
   function corruption(q) {
     const b = progress.born && progress.born[norm(q.text)];

@@ -480,7 +480,7 @@
     li.addEventListener('contextmenu', (e) => { e.preventDefault(); removeQuest(g, q, li); });
     if (!isDaily(g) && !q.done) {
       const st = corruption(q);
-      if (st) { li.classList.add(`corrupt-${st}`); li.title = ['', 'This quest has been waiting a week. It is starting to rot.', 'Two weeks untouched: it is turning into something.', 'A month old: it has become a monster. Clear it to purify it.'][st]; }
+      if (st) { li.classList.add(`corrupt-${st}`); li.title = corruptionTitle(q, st); }
       if (progress.enchant && progress.enchant.key && progress.enchant.key === norm(q.text)) li.classList.add('enchanted');
       if (learned('enchant')) {
         const en = document.createElement('button'); en.className = 'enchant-btn'; en.title = 'Enchant: double XP (one quest at a time)'; en.textContent = '✧';
@@ -608,6 +608,7 @@
       if (doc.groups.some((x) => x.items.some((i) => i !== q && i.type === 'quest' && norm(i.text) === k))) { toast('There is already a quest with that name.'); return false; }
       const old = norm(q.text);
       q.text = text;
+      carryBorn(old, k);
       // ticks and XP follow the quest: re-file its log entries under the new name
       progress.log = progress.log.map((e) => {
         if (norm(e.text) !== old) return e;
@@ -1266,11 +1267,33 @@
     }
     if (added) { saveLocal(); scheduleSync(4000); }
   }
-  function corruption(q) {
+  function questAgeDays(q) {
     const b = progress.born && progress.born[norm(q.text)];
-    if (!b) return 0;
-    const days = (Date.now() - Date.parse(b)) / 86400e3;
+    return b ? (Date.now() - Date.parse(b)) / 86400e3 : null;
+  }
+  function corruption(q) {
+    const days = questAgeDays(q);
+    if (days === null) return 0;
     return days >= 30 ? 3 : days >= 14 ? 2 : days >= 7 ? 1 : 0;
+  }
+  // the hover text says how long the quest has really been waiting, not just which stage it reached
+  function ageWords(days) {
+    const d = Math.floor(days);
+    if (d < 60) return `${d} days`;
+    const m = Math.floor(d / 30);
+    return m < 24 ? `${m} months` : `${Math.floor(d / 365)} years`;
+  }
+  function corruptionTitle(q, st) {
+    const age = ageWords(questAgeDays(q));
+    return ['',
+      `Waiting ${age}: it is starting to rot.`,
+      `Untouched for ${age}: it is turning into something.`,
+      `Untouched for ${age}: it has become a monster. Clear it to purify it.`][st];
+  }
+  // an edited quest keeps its age: renaming it is not the same as doing it
+  function carryBorn(oldKey, newKey) {
+    const b = progress.born && progress.born[oldKey];
+    if (b && (!progress.born[newKey] || b < progress.born[newKey])) progress.born[newKey] = b;
   }
 
   // enchant one quest at a time
